@@ -127,7 +127,7 @@ dialog::backdrop{background:#0008}
 .dlg>.pe{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 20px;border-top:1px solid var(--line);background:var(--soft)}
 .grade{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr))}
 .itens td{padding:6px 6px}.itens input,.itens select{min-height:36px;padding:5px 8px;font-size:15px}
-.itens .q{width:84px}.itens .v{width:110px}
+.itens .q{width:80px}.itens .v,.itens .c{width:110px}
 .totais{display:flex;gap:22px;flex-wrap:wrap;align-items:baseline}
 .totais div{display:grid}.totais span{font-size:12px;color:var(--mute)}.totais b{font-size:20px;font-variant-numeric:tabular-nums}
 .totais .grande b{font-size:28px;color:var(--acc)}
@@ -1117,11 +1117,11 @@ function formPedido(pre = null){
     <div class="grade">
       <label class="f">Cliente<input name="cliente" list="dlCli" placeholder="Nome (novo cliente é criado)" autocomplete="off" value="${esc(pre ? (pre.cliente ? pre.cliente.nome : dc.nome) : '')}"></label>
       <label class="f">Data<input name="data" type="date" value="${esc(pre && pre.data || hoje())}" required></label>
-      <label class="f">Vencimento (se a prazo)<input name="vencimento" type="date" value="${esc(pre && pre.vencimento || '')}"></label>
+      <label class="f">Vencimento<input name="vencimento" type="date" value="${esc(pre && pre.vencimento || pre && pre.data || hoje())}"></label>
       <label class="f">Status<select name="status"><option value="aberto">Aberto</option><option value="entregue">Entregue</option></select></label>
     </div>
     ${datalist('dlCli', C.clientes.map(c => c.nome))}${datalist('dlProd', ativos.map(rotuloProd))}
-    <div class="scroll"><table class="itens"><thead><tr><th>Produto</th><th class="n">Estoque</th><th class="n">Qtd</th><th class="n">Preço unit.</th><th class="n">Total</th><th></th></tr></thead><tbody id="its"></tbody></table></div>
+    <div class="scroll"><table class="itens"><thead><tr><th>Produto</th><th class="n">Estoque</th><th class="n">Qtd</th><th class="n">Custo unit.</th><th class="n">Venda unit.</th><th class="n">Total</th><th class="n">Lucro</th><th></th></tr></thead><tbody id="its"></tbody></table></div>
     <div><button type="button" class="btn sm" id="bAdd">+ Adicionar item</button></div>
     <div class="grade">
       <label class="f">Desconto (R$)<input name="desconto" inputmode="decimal" placeholder="0,00" value="${pre && pre.desconto ? String(pre.desconto).replace('.', ',') : ''}"></label>
@@ -1133,41 +1133,56 @@ function formPedido(pre = null){
     <div id="avisoEst"></div>
     ${pre && pre.texto ? `<details class="bruto"><summary>Ver texto lido do PDF</summary><pre>${esc(pre.texto)}</pre></details>` : ''}
   </form>
-  <div class="pe"><div class="totais"><div><span>Subtotal</span><b id="tSub">R$ 0,00</b></div><div><span>Lucro estimado</span><b id="tLuc">R$ 0,00</b></div><div class="grande"><span>Total</span><b id="tTot">R$ 0,00</b></div>${pre && pre.totalPdf ? `<div><span>Total no PDF</span><b id="tPdf">${brl(pre.totalPdf)}</b></div>` : ''}</div>
+  <div class="pe"><div class="totais"><div><span>Subtotal</span><b id="tSub">R$ 0,00</b></div><div><span>Custo</span><b id="tCus">R$ 0,00</b></div><div><span>Lucro</span><b id="tLuc">R$ 0,00</b></div><div class="grande"><span>Total</span><b id="tTot">R$ 0,00</b></div>${pre && pre.totalPdf ? `<div><span>Total no PDF</span><b id="tPdf">${brl(pre.totalPdf)}</b></div>` : ''}</div>
     <div class="acoes"><button class="btn" data-fechar>Cancelar</button><button class="btn" id="bPagoTudo">Recebido à vista</button><button class="btn" id="bSalvarImp">Salvar e imprimir</button><button class="btn pri" id="bSalvar">Salvar pedido</button></div></div>`);
   const f = $('#fp', d);
   const linha = (it = null) => {
     const tr = document.createElement('tr');
     const p0 = it && it.produto;
     tr.innerHTML = `<td style="min-width:240px"><input class="prod" list="dlProd" placeholder="Buscar produto" autocomplete="off" value="${esc(it ? (p0 ? rotuloProd(p0) : it.descricao) : '')}"><div class="small nv"></div></td><td class="n est mute">—</td>
-      <td><input class="q n" inputmode="decimal" value="${it ? String(+(+it.quantidade).toFixed(3)).replace('.', ',') : '1'}"></td><td><input class="v n" inputmode="decimal" value="${it ? String(+(+it.custo_unitario).toFixed(2)).replace('.', ',') : ''}"></td><td class="n tot">R$ 0,00</td><td><button type="button" class="x" title="Remover">×</button></td>`;
+      <td><input class="q n" inputmode="decimal" value="${it ? String(+(+it.quantidade).toFixed(3)).replace('.', ',') : '1'}"></td>
+      <td><input class="c n" inputmode="decimal" placeholder="0,00" value="${p0 && +p0.custo_medio ? (+p0.custo_medio).toFixed(2).replace('.', ',') : ''}"></td>
+      <td><input class="v n" inputmode="decimal" placeholder="0,00" value="${it ? String(+(+it.custo_unitario).toFixed(2)).replace('.', ',') : ''}"></td>
+      <td class="n tot">R$ 0,00</td><td class="n luc mute">—</td><td><button type="button" class="x" title="Remover">×</button></td>`;
     if(it && !p0) tr.dataset.novo = JSON.stringify({codigo: it.ean || it.codigo || null, nome: it.descricao, unidade: it.unidade || 'UN'});
     $('#its', d).append(tr);
     const marcar = () => { const p = prodPorRotulo($('.prod', tr).value); tr.dataset.pid = p ? p.id : '';
       $('.nv', tr).innerHTML = !p && tr.dataset.novo && $('.prod', tr).value.trim() ? '<span class="tag t-novo">novo</span> <span class="mute">será cadastrado ao salvar</span>' : '';
       return p; };
-    $('.prod', tr).oninput = () => { const p = marcar(); if(p && !pnum($('.v', tr).value)){ $('.v', tr).value = String(p.preco_venda).replace('.', ','); } calc(); };
-    $('.q', tr).oninput = calc; $('.v', tr).oninput = calc;
+    $('.prod', tr).oninput = () => { const p = marcar();
+      if(p && tr.dataset.ultPid !== String(p.id)){ tr.dataset.ultPid = p.id; // produto escolhido: traz custo médio e preço de venda
+        $('.c', tr).value = +p.custo_medio ? (+p.custo_medio).toFixed(2).replace('.', ',') : '';
+        if(!pnum($('.v', tr).value) && +p.preco_venda) $('.v', tr).value = (+p.preco_venda).toFixed(2).replace('.', ','); }
+      calc(); };
+    $('.q', tr).oninput = calc; $('.v', tr).oninput = calc; $('.c', tr).oninput = calc;
     $('.x', tr).onclick = () => { tr.remove(); calc(); };
     marcar();
     if(!it) $('.prod', tr).focus();
   };
-  const ler = () => $$('#its tr', d).map(tr => ({tr, p: prodPorId(tr.dataset.pid), q: pnum($('.q', tr).value), v: pnum($('.v', tr).value)}));
+  const ler = () => $$('#its tr', d).map(tr => ({tr, p: prodPorId(tr.dataset.pid), q: pnum($('.q', tr).value), v: pnum($('.v', tr).value), c: pnum($('.c', tr).value)}));
   function calc(){
     let sub = 0, custo = 0; const falta = [];
-    for(const {tr, p, q, v} of ler()){
+    for(const {tr, p, q, v, c} of ler()){
       const t = q * v; sub += t; $('.tot', tr).textContent = brl(t);
+      const l = t - q * c; custo += q * c;
+      $('.luc', tr).textContent = v ? brl(l) : '—'; $('.luc', tr).style.color = !v ? '' : l < 0 ? 'var(--bad)' : 'var(--ok)';
       $('.est', tr).textContent = p ? qtd(p.estoque_atual) : '—';
       $('.est', tr).className = 'n est ' + (p && q > p.estoque_atual ? 'baixo' : 'mute');
-      if(p){ custo += q * p.custo_medio; if(q > p.estoque_atual) falta.push(p.nome); }
+      if(p && q > p.estoque_atual) falta.push(p.nome);
     }
     const tot = sub - pnum(f.desconto.value) + pnum(f.frete.value);
-    $('#tSub', d).textContent = brl(sub); $('#tTot', d).textContent = brl(tot); $('#tLuc', d).textContent = brl(sub - pnum(f.desconto.value) - custo);
+    const luc = sub - pnum(f.desconto.value) - custo;
+    $('#tSub', d).textContent = brl(sub); $('#tTot', d).textContent = brl(tot); $('#tCus', d).textContent = brl(custo);
+    $('#tLuc', d).textContent = brl(luc) + (sub ? ` (${(luc / sub * 100).toFixed(1).replace('.', ',')}%)` : ''); $('#tLuc', d).style.color = luc < 0 ? 'var(--bad)' : '';
     const tp = $('#tPdf', d); if(tp){ const ok = Math.abs(tot - pre.totalPdf) < 0.05; tp.style.color = ok ? 'var(--ok)' : 'var(--warn)'; tp.title = ok ? 'Confere' : 'Diferente do total calculado — confira'; }
     $('#avisoEst', d).innerHTML = falta.length ? `<div class="aviso">Estoque insuficiente: ${esc(falta.join(', '))}. O pedido pode ser salvo, mas o estoque ficará negativo.</div>` : '';
     return tot;
   }
   f.desconto.oninput = calc; f.frete.oninput = calc;
+  // vencimento acompanha a data do pedido até você mudar o vencimento à mão
+  let vencManual = !!(pre && pre.vencimento && pre.vencimento !== pre.data);
+  f.vencimento.oninput = () => { vencManual = f.vencimento.value !== f.data.value; };
+  f.data.addEventListener('input', () => { if(!vencManual) f.vencimento.value = f.data.value; });
   $('#bAdd', d).onclick = () => linha();
   $('#bPagoTudo', d).onclick = () => { f.pago.value = calc().toFixed(2).replace('.', ','); };
   if(pre && pre.itens.length) pre.itens.forEach(linha); else linha();
@@ -1195,7 +1210,7 @@ function formPedido(pre = null){
       numero_externo: pre && pre.numeroExterno || null,
       cliente_id: cli ? cli.id : null, cliente: !cli && nome ? {nome} : null, data: f.data.value, vencimento: f.vencimento.value || null,
       status: f.status.value, desconto: pnum(f.desconto.value), frete: pnum(f.frete.value), obs: f.obs.value,
-      itens: itens.map(x => ({produto_id: x.p.id, quantidade: x.q, preco_unitario: x.v})),
+      itens: itens.map(x => ({produto_id: x.p.id, quantidade: x.q, preco_unitario: x.v, custo_unitario: $('.c', x.tr).value.trim() === '' ? null : x.c})),
       pagamento: pnum(f.pago.value) > 0 ? {valor: pnum(f.pago.value), forma: f.forma.value, data: f.data.value} : null}});
     d.close(); toast(`Pedido #${id} salvo`); rota(); if(imp) imprimirPedido(id);
   }); };
