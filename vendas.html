@@ -660,6 +660,11 @@ function erroMsg(e){
 }
 
 // ---------- acesso ao banco ----------
+async function semSessao(error){
+  const m = (error && (error.message || '')) || '';
+  if(sb && (error.code === '42501' || /permission denied|JWT expired|invalid JWT/i.test(m)) && await sessaoCaiu()) return new Error('Sua sessão terminou. Entre de novo.');
+  return error;
+}
 const api = window.__API__ || {
   async sel(t, o = {}){
     const tudo = []; let de = 0; const passo = 1000;
@@ -673,16 +678,16 @@ const api = window.__API__ || {
       q = q.order(o.order || 'id', {ascending: !!o.asc});
       const lim = o.limit ? Math.min(o.limit - tudo.length, passo) : passo;
       const {data, error} = await q.range(de, de + lim - 1);
-      if(error) throw error;
+      if(error) throw await semSessao(error);
       tudo.push(...data);
       if(data.length < lim || (o.limit && tudo.length >= o.limit)) return tudo;
       de += lim;
     }
   },
-  async ins(t, obj){ const {data, error} = await sb.from(t).insert(obj).select().single(); if(error) throw error; return data; },
-  async upd(t, id, obj, key = 'id'){ const {error} = await sb.from(t).update(obj).eq(key, id); if(error) throw error; },
-  async del(t, id, key = 'id'){ const {error} = await sb.from(t).delete().eq(key, id); if(error) throw error; },
-  async rpc(f, args){ const {data, error} = await sb.rpc(f, args); if(error) throw error; return data; }
+  async ins(t, obj){ const {data, error} = await sb.from(t).insert(obj).select().single(); if(error) throw await semSessao(error); return data; },
+  async upd(t, id, obj, key = 'id'){ const {error} = await sb.from(t).update(obj).eq(key, id); if(error) throw await semSessao(error); },
+  async del(t, id, key = 'id'){ const {error} = await sb.from(t).delete().eq(key, id); if(error) throw await semSessao(error); },
+  async rpc(f, args){ const {data, error} = await sb.rpc(f, args); if(error) throw await semSessao(error); return data; }
 };
 
 async function carregarBase(){
@@ -1845,7 +1850,7 @@ Telas.ajustes = async m => {
   $('#fu').onsubmit = e => { e.preventDefault(); ocupado($('#fu button'), async () => { await api.ins('app_usuarios', {email: e.target.email.value.trim().toLowerCase()}); toast('Acesso liberado'); rota(); }); };
   $$('[data-del]', m).forEach(b => b.onclick = async () => { if(user && b.dataset.del === user.email.toLowerCase()) return toast('Você não pode remover a si mesmo.', true);
     if(await confirmar(`Remover o acesso de ${b.dataset.del}?`, 'Remover')){ try{ await api.del('app_usuarios', b.dataset.del, 'email'); rota(); }catch(e){ toast(erroMsg(e), true); } } });
-  $('#bSair').onclick = async () => { await sb.auth.signOut(); location.hash = ''; iniciar(); };
+  $('#bSair').onclick = async () => { try{ await sb.auth.signOut({scope: 'local'}); }catch(e){} location.hash = ''; iniciar(); };
   $('#bTroca').onclick = trocarProjeto;
   $('#bCores2').onclick = abrirCores;
   $('#bEmp').onclick = formEmpresa;
@@ -1866,13 +1871,32 @@ window.addEventListener('hashchange', () => { if(!$('#main').classList.contains(
 
 const conf = () => ({url: SUPA_URL || store.get('vendas.url') || '', key: SUPA_KEY || store.get('vendas.key') || ''});
 function mostrar(qual){ ['telaConfig','telaLogin'].forEach(id => $('#' + id).classList.toggle('hide', id !== qual)); const app = qual === 'app'; $('#main').classList.toggle('hide', !app); $('#cab').classList.toggle('hide', !app); }
-function trocarProjeto(){ store.del('vendas.url'); store.del('vendas.key'); if(sb) sb.auth.signOut().catch(() => {}); sb = null; mostrar('telaConfig'); }
+function trocarProjeto(){ store.del('vendas.url'); store.del('vendas.key'); if(sb) sb.auth.signOut({scope: 'local'}).catch(() => {}); sb = null; sbUrl = ''; mostrar('telaConfig'); }
+
+// o login fica no navegador; se o navegador não deixar gravar, fica na memória da página
+const _authMem = {};
+const authStorage = {
+  getItem(k){ try{ const v = localStorage.getItem(k); if(v != null) return v; }catch(e){} return k in _authMem ? _authMem[k] : null; },
+  setItem(k, v){ _authMem[k] = v; try{ localStorage.setItem(k, v); }catch(e){} },
+  removeItem(k){ delete _authMem[k]; try{ localStorage.removeItem(k); }catch(e){} }
+};
+let sbUrl = '';
+// se uma consulta sair sem login (sessão encerrada), volta para a tela de entrada
+async function sessaoCaiu(){
+  try{ const {data: {session}} = await sb.auth.getSession(); if(session) return false; }catch(e){}
+  $$('dialog').forEach(d => d.open && d.close());
+  mostrar('telaLogin');
+  const m = $('#loginMsg'); m.className = 'msg erro'; m.textContent = 'Sua sessão terminou neste computador. Entre de novo com seu e-mail e senha.';
+  return true;
+}
 
 async function entrarApp(){
+  const {data: {session}} = await sb.auth.getSession();
+  if(!session){ mostrar('telaLogin'); const m = $('#loginMsg'); m.className = 'msg erro'; m.textContent = 'O navegador não manteve o login. Tente entrar de novo; se continuar, abra em uma janela normal (não anônima) ou em outro navegador.'; return; }
   // confere se a conta tem acesso
   const us = await api.sel('app_usuarios', {order:'email', asc:true, limit:1});
   if(!us.length){
-    await sb.auth.signOut(); mostrar('telaLogin');
+    try{ await sb.auth.signOut({scope: 'local'}); }catch(e){} mostrar('telaLogin');
     const m = $('#loginMsg'); m.className = 'msg erro'; m.textContent = 'Sua conta foi criada, mas ainda não tem acesso. Peça para quem administra o sistema liberar seu e-mail em Ajustes.';
     return;
   }
@@ -1884,7 +1908,7 @@ async function iniciar(){
   const c = conf();
   if(!c.url || !c.key){ mostrar('telaConfig'); return; }
   if(!window.supabase){ mostrar('telaConfig'); toast('Não carregou a biblioteca do Supabase. Verifique a internet.', true); return; }
-  sb = window.supabase.createClient(c.url, c.key, {auth: {persistSession: true, storageKey: 'vendas.auth'}});
+  if(!sb || sbUrl !== c.url){ sb = window.supabase.createClient(c.url, c.key, {auth: {persistSession: true, autoRefreshToken: true, storageKey: 'vendas.auth', storage: authStorage}}); sbUrl = c.url; }
   const {data: {session}} = await sb.auth.getSession();
   if(session){ try{ await entrarApp(); }catch(e){ mostrar('telaLogin'); toast(erroMsg(e), true); } }
   else mostrar('telaLogin');
