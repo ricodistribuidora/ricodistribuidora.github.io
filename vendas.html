@@ -74,7 +74,7 @@ th.n{text-align:right}
 <header id="cab" class="hide">
   <div class="marca"><span class="logo" role="img" aria-label="Rico Distribuidora de Eletrônicos"></span>Painel Rico Multimarcas</div>
   <nav id="nav">
-    <a href="#painel">Painel</a><a href="#pedidos">Pedidos</a><a href="#pagamentos">Pagamentos</a><a href="#clientes">Clientes</a>
+    <a href="#painel">Painel</a><a href="#pedidos">Pedidos</a><a href="#pagamentos">Pagamentos</a><a href="#conciliacao">Conciliação</a><a href="#clientes">Clientes</a>
     <a href="#produtos">Produtos e estoque</a><a href="#compras">Compras</a><a href="#fornecedores">Fornecedores</a><a href="#ajustes">Ajustes</a>
   </nav>
   <button type="button" class="btn-cores" id="bCores" title="Escolher as cores do painel" aria-label="Cores do painel"><i></i><span>Cores</span></button>
@@ -299,6 +299,7 @@ dialog{border-radius:20px}dialog::backdrop{background:rgb(11 16 32/.55);backdrop
 .tema{border:2px solid var(--line);border-radius:14px;padding:10px;cursor:pointer;background:var(--panel);display:grid;gap:8px;text-align:left;font-weight:600;font-size:13.5px}
 .tema:hover{border-color:var(--p)}.tema.on{border-color:var(--ink);box-shadow:0 0 0 3px color-mix(in srgb,var(--p) 30%,transparent)}
 .tema .amostra{height:40px;border-radius:9px;display:grid;grid-template-columns:2fr 1fr;overflow:hidden}
+@media(min-width:601px) and (max-width:1560px){nav a{padding-inline:9px;font-size:14.5px}header .btn-cores span{display:none}}
 @media(max-width:600px){header .btn-cores{margin-left:auto;padding:7px 10px}header .btn-cores span{display:none}header nav{order:3}header .marca{font-size:14px;white-space:normal;max-width:60vw}}
 .cor-livre{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.cor-livre input[type=color]{width:56px;height:44px;padding:2px;cursor:pointer}
 /* estoque */
@@ -317,6 +318,14 @@ dialog{border-radius:20px}dialog::backdrop{background:rgb(11 16 32/.55);backdrop
 .p-boa{background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok)}.p-baixa{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
 .p-ruim{background:color-mix(in srgb,var(--bad) 13%,transparent);color:var(--bad)}.p-sem{background:color-mix(in srgb,var(--mute) 13%,transparent);color:var(--mute);font-weight:600}
 @media(max-width:600px){.est-cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.est-card{padding:10px 12px 12px}.est-card b{font-size:16px}.est-card small{font-size:11.5px}.est-card:first-child{grid-column:1/-1}.est-tab tr.grupo{display:block}.est-tab tr.grupo td{display:block;padding-inline-start:12px}.est-tab tr.grupo td::before{display:none}}
+.conc-per{display:flex;gap:10px;align-items:end;flex-wrap:wrap;padding:12px 16px;margin-bottom:14px}
+.conc-per .f{width:auto}.conc-per .f input{width:auto}
+.conc-dia{display:grid;min-width:150px;text-align:center;align-self:center}.conc-dia b{font-size:20px}
+tr.ok-linha td{background:color-mix(in srgb,var(--ok) 6%,transparent)}
+.conc-cruz{margin-bottom:14px}.conc-3{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));padding:12px 16px 16px}
+.conc-3 h3{font-size:14px;padding:0 0 8px}
+.conc-item{border:1px solid var(--line);border-left-width:4px;border-radius:10px;padding:8px 10px;margin-bottom:8px;font-size:14px}
+.conc-item.ok{border-left-color:var(--ok)}.conc-item.aviso-i{border-left-color:var(--warn)}.conc-item.ruim{border-left-color:var(--bad)}.conc-item .btn{margin-top:6px}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -989,8 +998,231 @@ function clienteDoPagador(r){
   return null;
 }
 
+// ---------- CONCILIAÇÃO: recebimentos do dia x extrato do banco ----------
+const somaDias = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+const diaSemana = iso => new Date(iso + 'T12:00:00').toLocaleDateString('pt-BR', {weekday: 'long'});
+let concDe = null, concAte = null, concExtrato = null; // extrato importado fica na tela até trocar de período
+
+// ---- leitura do extrato (OFX, Excel ou CSV) ----
+let _xlsxCarregando = null;
+function carregarXLSX(){
+  if(window.XLSX) return Promise.resolve();
+  if(!_xlsxCarregando) _xlsxCarregando = new Promise((ok, falha) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload = ok; s.onerror = () => { _xlsxCarregando = null; falha(new Error('Não carregou o leitor de Excel. Verifique a internet.')); }; document.head.append(s); });
+  return _xlsxCarregando;
+}
+function lerOFX(txt){
+  const out = [];
+  for(const b of txt.split(/<STMTTRN>/i).slice(1)){
+    const tag = t => { const m = b.match(new RegExp('<' + t + '>([^<\\r\\n]*)', 'i')); return m ? m[1].trim() : ''; };
+    const v = parseFloat(tag('TRNAMT').replace(',', '.')); const d = tag('DTPOSTED');
+    if(!d || isNaN(v)) continue;
+    out.push({data: `${d.slice(0,4)}-${d.slice(4,6)}-${d.slice(6,8)}`, valor: v, desc: [tag('NAME'), tag('MEMO')].filter(Boolean).join(' · '), id: tag('FITID')});
+  }
+  return out;
+}
+const _dataCel = x => { if(x instanceof Date) return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`;
+  const m = String(x || '').trim().match(/^(\d{2})\/(\d{2})\/(\d{2,4})/); return m ? `${m[3].length === 2 ? '20' + m[3] : m[3]}-${m[2]}-${m[1]}` : ''; };
+const _valCel = x => { if(typeof x === 'number') return x; const sv = String(x || '').replace(/R\$\s*/i, '').replace(/\s/g, '');
+  const mv = sv.match(/^(-?)(\d{1,3}(?:\.\d{3})*|\d+),(\d{2})(-|[CD])?$/i) || sv.match(/^(-?)(\d+)\.(\d{2})(-)?$/);
+  if(!mv) return null; let v = parseFloat(mv[2].replace(/\./g, '') + '.' + mv[3]); if(mv[1] === '-' || mv[4] === '-' || /D/i.test(mv[4] || '')) v = -v; return v; };
+function lerLinhasTabela(linhas){
+  // 1º: se houver linha de títulos (Data, Histórico, Valor / Crédito / Débito, Saldo), usa as colunas certas
+  const h = linhas.findIndex(r => r.some(c => /^data\b/i.test(String(c).trim())) && r.some(c => /^(valor|cr[ée]dito|entradas?)\b/i.test(String(c).trim())));
+  if(h >= 0){
+    const r0 = linhas[h].map(c => String(c).trim()), col = re => r0.findIndex(c => re.test(c));
+    const iD = col(/^data\b/i), iV = col(/^valor\b/i), iC = col(/^(cr[ée]dito|entradas?)\b/i), iDb = col(/^(d[ée]bito|sa[íi]das?)\b/i), iH = r0.map((c, i) => /hist|descri|lan[çc]amento|detalhe|memo|nome|raz[ãa]o|favorecid|pagador|origem|remetente/i.test(c) ? i : -1).filter(i => i >= 0), iTipo = col(/^(tipo|c\/d|d\/c)$/i);
+    const out = [];
+    for(const r of linhas.slice(h + 1)){
+      const data = _dataCel(r[iD]); if(!data) continue;
+      let v = iV >= 0 ? _valCel(r[iV]) : null;
+      if(v == null && iC >= 0){ const c = _valCel(r[iC]); if(c) v = Math.abs(c); }
+      if(v == null && iDb >= 0){ const db = _valCel(r[iDb]); if(db) v = -Math.abs(db); }
+      if(v == null) continue;
+      if(iTipo >= 0 && /^d/i.test(String(r[iTipo]).trim()) && v > 0) v = -v;
+      const desc = iH.length ? iH.map(i => String(r[i] || '').trim()).filter(Boolean).join(' · ') : r.filter(c => typeof c === 'string' && /[A-Za-zÀ-ú]{3,}/.test(c)).join(' ');
+      if(/saldo/i.test(desc)) continue;
+      out.push({data, valor: v, desc, id: ''});
+    }
+    return out;
+  }
+  return lerLinhasSemTitulo(linhas);
+}
+function lerLinhasSemTitulo(linhas){
+  // cada linha: acha a data, o valor (último número com centavos) e o texto mais longo
+  const out = [];
+  for(const cel of linhas){
+    const c = cel.map(x => x == null ? '' : x);
+    let data = '', valor = null, desc = '', cd = '';
+    for(const x of c){
+      if(x instanceof Date && !data){ data = `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`; continue; }
+      const s = String(x).trim();
+      const md = s.match(/^(\d{2})\/(\d{2})\/(\d{2,4})/);
+      if(md && !data){ data = `${md[3].length === 2 ? '20' + md[3] : md[3]}-${md[2]}-${md[1]}`; continue; }
+      if(/^[CD]$/i.test(s)){ cd = s.toUpperCase(); continue; }
+      if(typeof x === 'number' && !(x > 30000 && x < 60000 && !data)){ valor = x; continue; }
+      const sv = s.replace(/R\$\s*/i, '').replace(/\s/g, '');
+      const mv = sv.match(/^(-?)(\d{1,3}(?:\.\d{3})*|\d+),(\d{2})(-|\s*[CD])?$/i) || sv.match(/^(-?)(\d+)\.(\d{2})(-)?$/);
+      if(mv){ let v = parseFloat(mv[2].replace(/\./g, '') + '.' + mv[3]); if(mv[1] === '-' || mv[4] === '-' || /D/i.test(mv[4] || '')) v = -v; valor = v; continue; }
+      if(typeof x === 'number' && x > 30000 && x < 60000 && !data){ const dd = new Date(Math.round((x - 25569) * 864e5)); data = dd.toISOString().slice(0,10); continue; }
+      if(s.length > desc.length && /[A-Za-zÀ-ú]{3,}/.test(s)) desc = s;
+    }
+    if(cd === 'D' && valor > 0) valor = -valor;
+    if(data && valor != null && !/saldo/i.test(desc)) out.push({data, valor, desc, id: ''});
+  }
+  return out;
+}
+async function lerExtrato(file){
+  const nome = file.name.toLowerCase();
+  if(/\.ofx$|\.qfx$/.test(nome)) return lerOFX(await file.text());
+  if(/\.xlsx?$|\.ods$/.test(nome)){
+    await carregarXLSX();
+    const wb = XLSX.read(await file.arrayBuffer(), {cellDates: true});
+    return wb.SheetNames.flatMap(n => lerLinhasTabela(XLSX.utils.sheet_to_json(wb.Sheets[n], {header: 1, raw: true, defval: ''})));
+  }
+  if(/\.csv$|\.txt$/.test(nome)){
+    const t = await file.text(); const sep = (t.match(/;/g) || []).length > (t.match(/,/g) || []).length / 2 ? ';' : ',';
+    return lerLinhasTabela(t.split(/\r?\n/).map(l => l.split(sep).map(x => x.replace(/^"|"$/g, ''))));
+  }
+  throw new Error('Use o extrato em OFX, Excel (.xlsx/.xls) ou CSV — o internet banking tem a opção “exportar”.');
+}
+const palavras = s => new Set(norm(s).split(/[^a-z0-9]+/).filter(w => w.length >= 4 && !/^(pix|recebido|recebimento|transf|transferencia|credito|ltda|comercio|eletronicos|eletronico|cnpj|banco|pagamento|ted|doc)$/.test(w)));
+function cruzar(creditos, pags){
+  const livres = new Set(pags.map(g => g.id)); const pares = [];
+  const ordem = creditos.slice().sort((a, b) => a.data.localeCompare(b.data));
+  const sobra = [];
+  for(const c of ordem){
+    const pc = palavras(c.desc);
+    let melhor = null, nota = -1;
+    for(const g of pags){
+      if(!livres.has(g.id) || Math.abs(+g.valor - c.valor) > 0.009) continue;
+      const dd = Math.abs(diasEntre(g.data, c.data)); if(dd > 2) continue;
+      const pg = palavras([g.pagador, (cliPorId(g.cliente_id) || {}).razao_social, (cliPorId(g.cliente_id) || {}).nome].join(' '));
+      const comum = [...pc].filter(w => pg.has(w)).length;
+      const n = (dd === 0 ? 3 : dd === 1 ? 1 : 0) + comum * 2 + (g.conciliado ? 0 : 1);
+      if(n > nota){ nota = n; melhor = g; }
+    }
+    if(melhor){ livres.delete(melhor.id); pares.push({c, g: melhor}); } else sobra.push(c);
+  }
+  return {pares, soBanco: sobra, soSistema: pags.filter(g => livres.has(g.id))};
+}
+
 // ================== TELAS ==================
 const Telas = {};
+Telas.conciliacao = async m => {
+  await carregarBase();
+  if(!concDe){ concDe = hoje(); concAte = hoje(); }
+  const pagsTodos = await api.sel('pagamentos', {gte: {data: somaDias(concDe, -2)}, lte: {data: somaDias(concAte, 2)}, order: 'data', asc: true});
+  const reais = pagsTodos.filter(g => !ehAjustePag(g));
+  const pags = reais.filter(g => g.data >= concDe && g.data <= concAte);
+  const peds = await api.sel('vw_pedidos', {cols: 'id,numero_externo,tipo,obs'});
+  const nomePedido = id => { const p = peds.find(x => x.id === id); return !p ? '' : p.tipo === 'saldo_inicial' ? (/^Ajuste/i.test(p.obs || '') ? 'Ajuste' : 'Saldo anterior') : (p.numero_externo || '#' + p.id); };
+  const total = pags.reduce((s,g) => s + +g.valor, 0), conc = pags.filter(g => g.conciliado).reduce((s,g) => s + +g.valor, 0);
+  const umDia = concDe === concAte;
+  const porForma = {}; pags.forEach(g => { porForma[g.forma] = (porForma[g.forma] || 0) + +g.valor; });
+  m.innerHTML = `
+  <div class="topo"><div><h1>Conciliação</h1><p>Valores lançados nas contas dos clientes, para bater com o extrato do banco.</p></div>
+    <div class="acoes"><button class="btn" id="bCop">Copiar</button><button class="btn" id="bImpC">Imprimir / PDF</button><button class="btn pri" id="bExt">Importar extrato do banco</button></div></div>
+  <input type="file" id="arqExt" accept=".ofx,.qfx,.xlsx,.xls,.ods,.csv,.txt" class="hide">
+  <div class="conc-per painel">
+    <button class="btn" id="bAnt" aria-label="Dia anterior">◀</button>
+    <div class="conc-dia"><b>${umDia ? dt(concDe) : dt(concDe) + ' a ' + dt(concAte)}</b><span class="mute small">${umDia ? diaSemana(concDe) + (concDe === hoje() ? ' · hoje' : concDe === somaDias(hoje(), -1) ? ' · ontem' : '') : diasEntre(concDe, concAte) + 1 + ' dias'}</span></div>
+    <button class="btn" id="bProx" aria-label="Próximo dia">▶</button>
+    <label class="f">De<input type="date" id="cDe" value="${concDe}"></label><label class="f">Até<input type="date" id="cAte" value="${concAte}"></label>
+    <button class="btn sm" id="bHoje">Hoje</button><button class="btn sm" id="bOntem">Ontem</button>
+  </div>
+  <div class="kpis">
+    <div class="kpi dest"><span>Lançado ${umDia ? 'no dia' : 'no período'}</span><b>${brl(total)}</b><small>${pags.length} pagamento(s)</small></div>
+    <div class="kpi"><span>Conferido com o banco</span><b style="color:var(--ok)">${brl(conc)}</b><small>${pags.filter(g => g.conciliado).length} conciliado(s)</small></div>
+    <div class="kpi"><span>Falta conferir</span><b style="${total - conc > 0.004 ? 'color:var(--warn)' : ''}">${brl(total - conc)}</b><small>${pags.filter(g => !g.conciliado).length} pagamento(s)</small></div>
+    <div class="kpi"><span>Por forma</span><b style="font-size:15px;line-height:1.5">${Object.entries(porForma).map(([k,v]) => `${esc(k)}: ${brl(v)}`).join('<br>') || '—'}</b></div>
+  </div>
+  <div id="cruz"></div>
+  <div class="painel">
+    <div class="filtros" style="justify-content:space-between;align-items:center"><b>Pagamentos lançados</b>
+      <span class="acoes"><label class="chk"><input type="checkbox" id="fPend"> Só os não conferidos</label>${pags.some(g => !g.conciliado) ? '<button class="btn sm" id="bTodos">Marcar todos como conferidos</button>' : ''}</span></div>
+    <div class="scroll"><table class="stack"><thead><tr><th>Conferido</th>${umDia ? '' : '<th>Data</th>'}<th>Cliente</th><th>Pago por</th><th>Forma</th><th>Pedido</th><th>ID da transação</th><th class="n">Valor</th></tr></thead><tbody id="tbC"></tbody></table></div>
+  </div>`;
+  const linhas = () => pags.filter(g => !$('#fPend').checked || !g.conciliado);
+  const desenhar = () => {
+    const l = linhas();
+    $('#tbC').innerHTML = l.length ? l.map(g => `<tr class="${g.conciliado ? 'ok-linha' : ''}"><td><label class="chk"><input type="checkbox" data-conc="${g.id}" ${g.conciliado ? 'checked' : ''}> ${g.conciliado ? '<span class="small" style="color:var(--ok)">ok</span>' : ''}</label></td>${umDia ? '' : `<td>${dt(g.data)}</td>`}
+      <td><b>${esc((cliPorId(g.cliente_id) || {}).nome || '—')}</b></td><td>${esc(g.pagador || '')}${g.pagador_doc ? `<div class="small mute">${esc(g.pagador_doc)}</div>` : ''}</td>
+      <td>${esc(g.forma)}</td><td>${esc(nomePedido(g.pedido_id) || 'avulso')}</td><td class="small mute">${esc(g.comprovante_id || '')}</td><td class="n"><b>${brl(g.valor)}</b></td></tr>`).join('')
+      : `<tr><td colspan="8" class="vazio">${pags.length ? 'Tudo conferido.' : 'Nenhum pagamento lançado ' + (umDia ? 'neste dia.' : 'neste período.')}</td></tr>`;
+    $$('[data-conc]', m).forEach(cb => cb.onchange = async () => { const g = pags.find(x => x.id == cb.dataset.conc);
+      try{ await api.upd('pagamentos', g.id, {conciliado: cb.checked}); g.conciliado = cb.checked; rota(); }catch(e){ toast(erroMsg(e), true); cb.checked = !cb.checked; } });
+  };
+  $('#fPend').onchange = desenhar; desenhar();
+  const irPara = (de, ate) => { concDe = de; concAte = ate < de ? de : ate; concExtrato = null; rota(); };
+  $('#bAnt').onclick = () => irPara(somaDias(concDe, -1), somaDias(concDe, -1));
+  $('#bProx').onclick = () => irPara(somaDias(concAte, 1), somaDias(concAte, 1));
+  $('#bHoje').onclick = () => irPara(hoje(), hoje());
+  $('#bOntem').onclick = () => irPara(somaDias(hoje(), -1), somaDias(hoje(), -1));
+  $('#cDe').onchange = e => e.target.value && irPara(e.target.value, $('#cAte').value || e.target.value);
+  $('#cAte').onchange = e => e.target.value && irPara($('#cDe').value || e.target.value, e.target.value);
+  $('#bTodos') && ($('#bTodos').onclick = async () => { if(!await confirmar(`Marcar os ${pags.filter(g => !g.conciliado).length} pagamentos não conferidos como conferidos com o banco?`, 'Marcar todos')) return;
+    try{ for(const g of pags.filter(g => !g.conciliado)) await api.upd('pagamentos', g.id, {conciliado: true}); toast('Marcados como conferidos'); rota(); }catch(e){ toast(erroMsg(e), true); } });
+  // copiar (cola no Excel ou WhatsApp)
+  $('#bCop').onclick = async () => {
+    const txt = [`Recebimentos ${umDia ? dt(concDe) : dt(concDe) + ' a ' + dt(concAte)}`, ['Data','Cliente','Pago por','Forma','Pedido','Valor','Conferido'].join('\t'),
+      ...pags.map(g => [dt(g.data), (cliPorId(g.cliente_id) || {}).nome || '', g.pagador || '', g.forma, nomePedido(g.pedido_id) || 'avulso', (+g.valor).toFixed(2).replace('.', ','), g.conciliado ? 'sim' : 'não'].join('\t')),
+      `Total\t\t\t\t\t${total.toFixed(2).replace('.', ',')}`].join('\n');
+    try{ await navigator.clipboard.writeText(txt); toast('Relação copiada — cole no Excel ou no WhatsApp'); }catch(e){ toast('Não foi possível copiar', true); }
+  };
+  // imprimir
+  $('#bImpC').onclick = () => {
+    const e = empresa(), el = $('#impressao'), ag = new Date();
+    el.innerHTML = `<div class="imp-cab"><span class="logo imp-logo" role="img" aria-label="Rico"></span><div class="imp-emp"><b>${esc(e.nome)}</b><br>CNPJ ${esc(e.cnpj)}</div></div>
+      <div class="imp-tit"><h1>Relação de recebimentos — ${umDia ? dt(concDe) : dt(concDe) + ' a ' + dt(concAte)}</h1></div>
+      <div class="imp-grade"><div><span>Total lançado</span><b>${brl(total)}</b></div><div><span>Conferido com o banco</span><b>${brl(conc)}</b></div><div><span>Falta conferir</span><b>${brl(total - conc)}</b></div></div>
+      <h2>Pagamentos</h2><table class="imp-tab"><thead><tr><th>Data</th><th>Cliente</th><th>Pago por</th><th>Forma</th><th>Pedido</th><th class="n">Valor</th><th>Conf.</th></tr></thead><tbody>
+      ${pags.map(g => `<tr><td>${dt(g.data)}</td><td>${esc((cliPorId(g.cliente_id) || {}).nome || '')}</td><td>${esc(g.pagador || '')}</td><td>${esc(g.forma)}</td><td>${esc(nomePedido(g.pedido_id) || 'avulso')}</td><td class="n">${brl(g.valor)}</td><td>${g.conciliado ? '✓' : ''}</td></tr>`).join('') || '<tr><td colspan="7">Nenhum pagamento.</td></tr>'}
+      </tbody></table>
+      <table class="imp-tot" style="max-width:320px;margin-left:auto"><tbody>${Object.entries(porForma).map(([k,v]) => `<tr><td>${esc(k)}</td><td class="n">${brl(v)}</td></tr>`).join('')}<tr class="forte"><td>Total</td><td class="n">${brl(total)}</td></tr></tbody></table>
+      <div class="imp-rod">Gerado em ${ag.toLocaleDateString('pt-BR')} às ${ag.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'})} · Painel Rico Multimarcas</div>`;
+    const t0 = document.title; document.title = `Recebimentos ${umDia ? dt(concDe) : dt(concDe) + ' a ' + dt(concAte)}`.replace(/\//g, '-');
+    document.body.classList.add('imp');
+    const fim = () => { document.body.classList.remove('imp'); document.title = t0; el.innerHTML = ''; window.removeEventListener('afterprint', fim); };
+    window.addEventListener('afterprint', fim); setTimeout(() => { try{ window.print(); }catch(err){ fim(); } }, 120);
+  };
+  // extrato do banco
+  $('#bExt').onclick = () => { const a = $('#arqExt'); a.value = ''; a.click(); };
+  $('#arqExt').onchange = async e => { const f = e.target.files[0]; if(!f) return;
+    toast('Lendo o extrato…');
+    try{
+      const mov = await lerExtrato(f);
+      const cred = mov.filter(x => x.valor > 0);
+      if(!mov.length) throw new Error('Não encontrei lançamentos nesse arquivo.');
+      concExtrato = {arquivo: f.name, creditos: cred, todos: mov.length};
+      mostrarCruzamento();
+    }catch(err){ console.error(err); toast(erroMsg(err), true); }
+  };
+  function mostrarCruzamento(){
+    if(!concExtrato) return;
+    const cr = concExtrato.creditos.filter(c => c.data >= concDe && c.data <= concAte);
+    const r = cruzar(cr, reais.filter(g => g.data >= somaDias(concDe, -2) && g.data <= somaDias(concAte, 2)));
+    const soSistema = r.soSistema.filter(g => g.data >= concDe && g.data <= concAte);
+    const novos = r.pares.filter(x => !x.g.conciliado);
+    const sb = cr.reduce((s,c) => s + c.valor, 0);
+    $('#cruz').innerHTML = `<div class="painel conc-cruz">
+      <div class="filtros" style="justify-content:space-between;align-items:center"><span><b>Extrato: ${esc(concExtrato.arquivo)}</b> <span class="small mute">· ${cr.length} crédito(s) ${umDia ? 'no dia' : 'no período'} · ${brl(sb)} · diferença para o lançado: <b style="color:${Math.abs(sb - total) < 0.01 ? 'var(--ok)' : 'var(--bad)'}">${brl(sb - total)}</b></span></span>
+        <span class="acoes">${novos.length ? `<button class="btn pri sm" id="bConfPares">Conferir os ${novos.length} que bateram</button>` : ''}<button class="btn sm" id="bFechaExt">Fechar extrato</button></span></div>
+      <div class="conc-3">
+        <div><h3 style="color:var(--ok)">Bateu (${r.pares.length})</h3>${r.pares.map(x => `<div class="conc-item ok"><b>${brl(x.c.valor)}</b> · ${dt(x.c.data)}<br><span class="small">${esc(x.c.desc || 'sem descrição')}</span><br><span class="small mute">→ ${esc((cliPorId(x.g.cliente_id) || {}).nome || '')}${x.g.conciliado ? ' · já conferido' : ''}</span></div>`).join('') || '<p class="mute small">Nenhum.</p>'}</div>
+        <div><h3 style="color:var(--warn)">Lançado no sistema, não está no banco (${soSistema.length})</h3>${soSistema.map(g => `<div class="conc-item aviso-i"><b>${brl(g.valor)}</b> · ${dt(g.data)}<br><span class="small">${esc((cliPorId(g.cliente_id) || {}).nome || '')}${g.pagador ? ' · ' + esc(g.pagador) : ''} · ${esc(g.forma)}</span></div>`).join('') || '<p class="mute small">Nenhum.</p>'}</div>
+        <div><h3 style="color:var(--bad)">Entrou no banco, não foi lançado (${r.soBanco.length})</h3>${r.soBanco.map((c, i) => `<div class="conc-item ruim"><b>${brl(c.valor)}</b> · ${dt(c.data)}<br><span class="small">${esc(c.desc || 'sem descrição')}</span><br><button class="btn sm" data-lanca="${i}">Lançar pagamento</button></div>`).join('') || '<p class="mute small">Nenhum.</p>'}</div>
+      </div>
+      ${concExtrato.creditos.length && !cr.length ? `<p class="small mute" style="padding:0 16px 12px">Esse extrato tem créditos de ${dt(concExtrato.creditos.map(c => c.data).sort()[0])} a ${dt(concExtrato.creditos.map(c => c.data).sort().pop())}. Escolha esse período acima.</p>` : ''}
+    </div>`;
+    $('#bFechaExt').onclick = () => { concExtrato = null; $('#cruz').innerHTML = ''; };
+    $('#bConfPares') && ($('#bConfPares').onclick = async e => { e.target.disabled = true;
+      try{ for(const x of novos) await api.upd('pagamentos', x.g.id, {conciliado: true}); toast(`${novos.length} pagamento(s) conferido(s)`); rota(); }catch(err){ toast(erroMsg(err), true); e.target.disabled = false; } });
+    $$('[data-lanca]', m).forEach(b => b.onclick = () => { const c = r.soBanco[+b.dataset.lanca];
+      formPagamento({banco: {valor: c.valor, data: c.data, pagador: c.desc}}); });
+  }
+  mostrarCruzamento();
+};
+
 
 // ---------- PAINEL ----------
 Telas.painel = async m => {
@@ -1330,6 +1562,15 @@ async function formPagamento(pre = {}){
   const preencher = () => { const o = f.pedido.selectedOptions[0]; if(o && o.dataset.saldo) f.valor.value = (+o.dataset.saldo).toFixed(2).replace('.', ','); };
   f.cliente.oninput = montar; f.pedido.onchange = preencher;
   montar();
+  if(pre.banco){ // veio de um crédito do extrato do banco
+    const pag = String(pre.banco.pagador || '').replace(/^(pix|ted|doc|transf\w*)\s*(recebid[oa]s?|cred\w*|de)?\s*[-:·]?\s*/i, '').trim();
+    const c = clienteDoPagador({pagador: pag, doc: (pag.match(RE_DOC) || [''])[0]});
+    if(c){ f.cliente.value = c.nome; montar(); }
+    f.valor.value = (+pre.banco.valor).toFixed(2).replace('.', ','); f.data.value = pre.banco.data; f.pagador.value = pag;
+    if(/pix/i.test(pre.banco.pagador || '')) f.forma.value = 'Pix';
+    f.conciliado.checked = true;
+    $('#compInfo', d).innerHTML = `<div class="okbox">Crédito do extrato: <b>${brl(pre.banco.valor)}</b> em ${dt(pre.banco.data)} — ${esc(pre.banco.pagador || '')}${c ? `<br><span class="small">Cliente escolhido pelo nome: <b>${esc(c.nome)}</b> — confira.</span>` : '<br><span class="small">Escolha o cliente.</span>'}</div>`;
+  }
   // ---- comprovante ----
   let lido = {};
   const info = $('#compInfo', d), dz = $('#dComp', d), inp = $('#aComp', d);
