@@ -299,6 +299,36 @@ dialog{border-radius:20px}dialog::backdrop{background:rgb(11 16 32/.55);backdrop
 .tema{border:2px solid var(--line);border-radius:14px;padding:10px;cursor:pointer;background:var(--panel);display:grid;gap:8px;text-align:left;font-weight:600;font-size:13.5px}
 .tema:hover{border-color:var(--p)}.tema.on{border-color:var(--ink);box-shadow:0 0 0 3px color-mix(in srgb,var(--p) 30%,transparent)}
 .tema .amostra{height:40px;border-radius:9px;display:grid;grid-template-columns:2fr 1fr;overflow:hidden}
+/* busca bonita (produtos / clientes) */
+input.cb-campo{padding-left:36px!important;background:var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238a93a3' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 12px center}
+.cb-painel{position:fixed;z-index:9999;overflow:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 50px rgb(0 0 0/.22),0 2px 8px rgb(0 0 0/.08);padding:6px;animation:cbIn .12s ease-out}
+@keyframes cbIn{from{opacity:0;transform:translateY(-4px)}}
+.cb-cab{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);padding:6px 10px 4px}
+.cb-it{display:flex;align-items:center;gap:12px;padding:9px 10px;border-radius:10px;cursor:pointer}
+.cb-it:hover{background:color-mix(in srgb,var(--p) 8%,transparent)}
+.cb-it.on{background:color-mix(in srgb,var(--p) 16%,transparent);box-shadow:inset 3px 0 0 var(--p)}
+.cb-ico{flex:none;width:36px;height:36px;border-radius:10px;display:grid;place-items:center;font-size:12px;font-weight:800;letter-spacing:.02em;background:color-mix(in srgb,var(--p) 18%,transparent);color:var(--pd)}
+.cb-ico.cli{border-radius:50%;font-size:15px}
+.cb-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.cb-tx b{font-weight:650;font-size:14.5px;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cb-tx small,.cb-dir small{font-size:12.5px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cb-dir{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:3px;text-align:right}
+.cb-dir small{font-weight:650;color:var(--ink)}
+.cb-est{font-size:12px;font-weight:700;padding:2px 9px;border-radius:99px;background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok);white-space:nowrap}
+.cb-est.baixo{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
+.cb-est.zero{background:color-mix(in srgb,var(--bad) 12%,transparent);color:var(--bad)}
+.cb-painel mark{background:color-mix(in srgb,var(--p) 30%,transparent);color:inherit;border-radius:3px;padding:0 1px}
+.cb-vazio{padding:18px 14px;color:var(--mute);text-align:center}
+@media(max-width:600px){.cb-it{gap:9px;padding:9px 8px}.cb-ico{width:30px;height:30px}.cb-dir small{display:none}.cb-tx b{white-space:normal;font-size:13.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.cb-est{font-size:11px;padding:2px 7px}}
+/* tabela de itens do pedido */
+table.itens{border-collapse:separate;border-spacing:0 6px}
+table.itens thead th{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--mute);background:none;border:0;padding:4px 8px}
+table.itens tbody td{background:color-mix(in srgb,var(--p) 4%,var(--panel));border-block:1px solid var(--line);padding:8px}
+table.itens tbody td:first-child{border-left:1px solid var(--line);border-radius:12px 0 0 12px}
+table.itens tbody td:last-child{border-right:1px solid var(--line);border-radius:0 12px 12px 0}
+table.itens td.tot{font-weight:700}
+table.itens .x{width:32px;height:32px;border-radius:9px}
+table.itens .x:hover{background:color-mix(in srgb,var(--bad) 12%,transparent);color:var(--bad)}
 @media(min-width:601px) and (max-width:1560px){nav a{padding-inline:9px;font-size:14.5px}header .btn-cores span{display:none}}
 @media(max-width:600px){header .btn-cores{margin-left:auto;padding:7px 10px}header .btn-cores span{display:none}header nav{order:3}header .marca{font-size:14px;white-space:normal;max-width:60vw}}
 .cor-livre{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.cor-livre input[type=color]{width:56px;height:44px;padding:2px;cursor:pointer}
@@ -1105,6 +1135,110 @@ function cruzar(creditos, pags){
   }
   return {pares, soBanco: sobra, soSistema: pags.filter(g => livres.has(g.id))};
 }
+
+// ---------- busca bonita: substitui a lista padrão do navegador (datalist) ----------
+(function(){
+  let painel = null, alvo = null, vals = [], ativo = -1;
+  const fechar = () => { if(painel){ painel.remove(); painel = null; } alvo = null; ativo = -1; };
+  const opcoesDe = inp => { const dl = document.getElementById(inp.dataset.lista); return dl ? [...dl.options].map(o => o.value) : []; };
+  const prodDe = v => (C.produtos || []).find(p => rotuloProd(p) === v);
+  const cliDe = v => (C.clientes || []).find(c => c.nome === v);
+  const marca = (txt, ps) => { let h = esc(txt); ps.forEach(w => { if(w.length < 2) return; h = h.replace(new RegExp('(' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'ig'), '<mark>$1</mark>'); }); return h; };
+
+  function itemHTML(v, i, ps){
+    const p = prodDe(v), c = !p && cliDe(v);
+    if(p){
+      const e = +p.estoque_atual, preco = +p.preco_venda || 0;
+      return `<div class="cb-it${i === ativo ? ' on' : ''}" data-i="${i}">
+        <span class="cb-ico">${esc((p.familia || p.nome).trim().slice(0, 2).toUpperCase())}</span>
+        <span class="cb-tx"><b>${marca(p.nome, ps)}</b><small>${[p.codigo ? marca(p.codigo, ps) : '', p.familia ? esc(p.familia) : ''].filter(Boolean).join(' · ')}</small></span>
+        <span class="cb-dir"><span class="cb-est ${e <= 0 ? 'zero' : e <= (+p.estoque_minimo || 0) ? 'baixo' : ''}">${e <= 0 ? 'Sem estoque' : qtd(e) + ' em estoque'}</span>${preco ? `<small>${brl(preco)}</small>` : ''}</span></div>`;
+    }
+    if(c){
+      return `<div class="cb-it${i === ativo ? ' on' : ''}" data-i="${i}">
+        <span class="cb-ico cli">${esc(c.nome.trim().slice(0, 1).toUpperCase())}</span>
+        <span class="cb-tx"><b>${marca(c.nome, ps)}</b>${c.razao_social && norm(c.razao_social) !== norm(c.nome) ? `<small>${marca(c.razao_social, ps)}</small>` : ''}</span>
+        ${c.documento ? `<span class="cb-dir"><small>${esc(c.documento)}</small></span>` : ''}</div>`;
+    }
+    return `<div class="cb-it${i === ativo ? ' on' : ''}" data-i="${i}"><span class="cb-tx"><b>${marca(v, ps)}</b></span></div>`;
+  }
+
+  function filtrar(inp){
+    const q = norm(inp.value).trim(), ps = q.split(/\s+/).filter(Boolean);
+    const todos = opcoesDe(inp);
+    const extra = v => { const c = cliDe(v), p = prodDe(v); return norm([v, c && c.razao_social, c && c.documento, p && p.familia].filter(Boolean).join(' ')); };
+    let r = ps.length ? todos.filter(v => { const t = extra(v); return ps.every(w => t.includes(w)); }) : todos;
+    if(ps.length) r.sort((a, b) => (norm(b).startsWith(q) ? 1 : 0) - (norm(a).startsWith(q) ? 1 : 0));
+    // já escolhido exatamente: mostra a lista toda para trocar com facilidade
+    if(todos.includes(inp.value) && r.length <= 1) r = todos;
+    return {r: r.slice(0, 80), total: r.length, ps: todos.includes(inp.value) ? [] : ps};
+  }
+
+  function posicionar(){
+    if(!painel || !alvo) return;
+    const b = alvo.getBoundingClientRect(), larg = Math.max(b.width, Math.min(560, innerWidth - 16));
+    const baixo = innerHeight - b.bottom, cima = b.top;
+    const emCima = baixo < 260 && cima > baixo;
+    painel.style.left = Math.max(8, Math.min(b.left, innerWidth - larg - 8)) + 'px';
+    painel.style.width = larg + 'px';
+    painel.style.maxHeight = Math.max(160, Math.min(380, (emCima ? cima : baixo) - 14)) + 'px';
+    painel.style.top = emCima ? '' : (b.bottom + 6) + 'px';
+    painel.style.bottom = emCima ? (innerHeight - b.top + 6) + 'px' : '';
+  }
+
+  function mostrar(inp){
+    alvo = inp;
+    const {r, total, ps} = filtrar(inp); vals = r;
+    if(ativo >= vals.length) ativo = vals.length - 1;
+    if(!painel){
+      painel = document.createElement('div'); painel.className = 'cb-painel';
+      painel.addEventListener('pointerdown', e => e.preventDefault()); // mantém o foco no campo
+      painel.addEventListener('click', e => { const it = e.target.closest('.cb-it'); if(it) escolher(+it.dataset.i); });
+      (inp.closest('dialog') || document.body).append(painel);
+    }
+    const ehProd = r.some(prodDe);
+    painel.innerHTML = r.length
+      ? `<div class="cb-cab">${ps.length ? `${total} resultado(s)` : ehProd ? 'Produtos' : 'Clientes'}${total > r.length ? ` · mostrando ${r.length}` : ''}</div>` + r.map((v, i) => itemHTML(v, i, ps)).join('')
+      : `<div class="cb-vazio">Nada encontrado para “${esc(inp.value)}”.${inp.dataset.lista && /Cli/.test(inp.dataset.lista) ? '<br><small>Um cliente novo será criado com esse nome.</small>' : ''}</div>`;
+    posicionar();
+    const on = painel.querySelector('.cb-it.on'); if(on) on.scrollIntoView({block: 'nearest'});
+  }
+
+  function escolher(i){
+    const v = vals[i], inp = alvo; if(v == null || !inp) return;
+    inp.value = v; fechar();
+    inp.dispatchEvent(new Event('input', {bubbles: true}));
+    inp.dispatchEvent(new Event('change', {bubbles: true}));
+    // pula para o próximo campo da linha (quantidade)
+    const prox = inp.closest('tr') && inp.closest('tr').querySelector('input.q');
+    if(prox){ prox.focus(); prox.select(); }
+  }
+
+  document.addEventListener('focusin', e => {
+    const inp = e.target;
+    if(!(inp instanceof HTMLInputElement)) return;
+    if(inp.hasAttribute('list')){ inp.dataset.lista = inp.getAttribute('list'); inp.removeAttribute('list'); inp.classList.add('cb-campo'); }
+    if(inp.dataset.lista){ ativo = -1; mostrar(inp); if(inp.value && opcoesDe(inp).includes(inp.value)) inp.select(); }
+  });
+  document.addEventListener('focusout', e => { if(e.target === alvo) setTimeout(() => { if(document.activeElement !== alvo) fechar(); }, 120); });
+  document.addEventListener('input', e => { if(e.target.dataset && e.target.dataset.lista && e.isTrusted){ ativo = 0; mostrar(e.target); } });
+  document.addEventListener('mousedown', e => { if(alvo && e.target === alvo && !painel){ mostrar(alvo); } });
+  document.addEventListener('keydown', e => {
+    const inp = e.target; if(!inp.dataset || !inp.dataset.lista) return;
+    if(e.key === 'ArrowDown' || e.key === 'ArrowUp'){
+      e.preventDefault(); if(!painel){ mostrar(inp); }
+      if(!vals.length) return;
+      ativo = e.key === 'ArrowDown' ? (ativo + 1) % vals.length : (ativo <= 0 ? vals.length - 1 : ativo - 1);
+      mostrar(inp);
+    } else if(e.key === 'Enter' && painel && ativo >= 0 && vals[ativo] != null){ e.preventDefault(); escolher(ativo); }
+    else if(e.key === 'Escape' && painel){ e.preventDefault(); e.stopPropagation(); fechar(); }
+    else if(e.key === 'Tab' && painel && ativo >= 0 && inp.value && !opcoesDe(inp).includes(inp.value)){ const v = vals[ativo]; inp.value = v; fechar(); inp.dispatchEvent(new Event('input', {bubbles: true})); }
+  }, true);
+  addEventListener('resize', posicionar);
+  document.addEventListener('scroll', e => { if(painel && !painel.contains(e.target)) posicionar(); }, true);
+  // fecha junto com o diálogo
+  document.addEventListener('close', () => fechar(), true);
+})();
 
 // ================== TELAS ==================
 const Telas = {};
