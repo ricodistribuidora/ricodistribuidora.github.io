@@ -301,6 +301,22 @@ dialog{border-radius:20px}dialog::backdrop{background:rgb(11 16 32/.55);backdrop
 .tema .amostra{height:40px;border-radius:9px;display:grid;grid-template-columns:2fr 1fr;overflow:hidden}
 @media(max-width:600px){header .btn-cores{margin-left:auto;padding:7px 10px}header .btn-cores span{display:none}header nav{order:3}header .marca{font-size:14px;white-space:normal;max-width:60vw}}
 .cor-livre{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.cor-livre input[type=color]{width:56px;height:44px;padding:2px;cursor:pointer}
+/* estoque */
+.est-cards{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));margin-bottom:14px}
+.est-card{text-align:left;cursor:pointer;font:inherit;color:inherit;background:var(--panel);display:flex;flex-direction:column;gap:2px;padding:14px 16px 16px}
+.est-card b{font-size:clamp(18px,2vw,22px)}.est-card i{position:absolute;left:0;bottom:0;height:4px;background:var(--p);border-radius:0 4px 0 0}
+.est-card.on{outline:2px solid var(--p);outline-offset:-2px;background:color-mix(in srgb,var(--p) 7%,var(--panel))}
+.est-alertas{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.chip{border:1px solid color-mix(in srgb,var(--warn) 45%,transparent);background:color-mix(in srgb,var(--warn) 9%,var(--panel));color:var(--warn);border-radius:99px;padding:6px 14px;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer}
+.chip.ruim{border-color:color-mix(in srgb,var(--bad) 45%,transparent);background:color-mix(in srgb,var(--bad) 8%,var(--panel));color:var(--bad)}
+.chip.on{box-shadow:0 0 0 3px color-mix(in srgb,currentColor 25%,transparent)}
+.est-tab tr.grupo td{background:var(--soft);padding:9px 12px;border-bottom:1px solid var(--line);font-size:14px}
+.est-tab tr.grupo td b{color:var(--acc)}
+.est-tab tr.zerado td{opacity:.55}
+.pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12.5px;font-weight:700;white-space:nowrap}
+.p-boa{background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok)}.p-baixa{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
+.p-ruim{background:color-mix(in srgb,var(--bad) 13%,transparent);color:var(--bad)}.p-sem{background:color-mix(in srgb,var(--mute) 13%,transparent);color:var(--mute);font-weight:600}
+@media(max-width:600px){.est-cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.est-card{padding:10px 12px 12px}.est-card b{font-size:16px}.est-card small{font-size:11.5px}.est-card:first-child{grid-column:1/-1}.est-tab tr.grupo{display:block}.est-tab tr.grupo td{display:block;padding-inline-start:12px}.est-tab tr.grupo td::before{display:none}}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -1613,24 +1629,80 @@ function formImportOmie(pre){
 }
 
 // ---------- PRODUTOS ----------
+// ---------- PRODUTOS E ESTOQUE (organizado por plataforma e tipo) ----------
+const PLATAFORMAS = [['PS5','PlayStation 5'], ['PS4','PlayStation 4'], ['NS2','Nintendo Switch 2'], ['NSW','Nintendo Switch'], ['','Outros']];
+const TIPOS = [['CONSOLE','Consoles'], ['CONTROLE','Controles'], ['ACESS','Acessórios'], ['JOGO','Jogos'], ['','Outros']];
+const platDe = p => { const f = String(p.familia || '').toUpperCase(); const x = PLATAFORMAS.find(([k]) => k && f.startsWith(k)); return x ? x[0] : ''; };
+const tipoDe = p => { const f = String(p.familia || '').toUpperCase(); const x = TIPOS.find(([k]) => k && f.includes(k)); return x ? x[0] : ''; };
+const nomePlat = k => (PLATAFORMAS.find(x => x[0] === k) || ['', 'Outros'])[1];
+const nomeTipo = k => (TIPOS.find(x => x[0] === k) || ['', 'Outros'])[1];
+const margemDe = p => +p.preco_venda ? (p.preco_venda - p.custo_medio) / p.preco_venda * 100 : null;
+const valorEst = p => Math.max(0, +p.estoque_atual) * +p.custo_medio;
+
 Telas.produtos = async m => {
   await carregarBase();
   const ps = C.produtos;
-  const valor = ps.filter(p => +p.estoque_atual > 0).reduce((s,p) => s + p.estoque_atual * p.custo_medio, 0);
+  const comEst = ps.filter(p => +p.estoque_atual > 0);
+  const tot = {un: comEst.reduce((s,p) => s + +p.estoque_atual, 0), v: comEst.reduce((s,p) => s + valorEst(p), 0)};
+  const porTipo = TIPOS.slice(0, 4).map(([k, n]) => { const l = comEst.filter(p => tipoDe(p) === k); return {k, n, un: l.reduce((s,p) => s + +p.estoque_atual, 0), v: l.reduce((s,p) => s + valorEst(p), 0), q: l.length}; });
+  const semPreco = comEst.filter(p => !+p.preco_venda).length, prejuizo = comEst.filter(p => +p.preco_venda && +p.preco_venda < +p.custo_medio).length;
+  const pct = v => tot.v ? (v / tot.v * 100).toFixed(0) + '%' : '';
   m.innerHTML = `
-  <div class="topo"><div><h1>Produtos e estoque</h1><p>${ps.length} produto(s) · ${brl(valor)} em estoque a custo médio</p></div>
+  <div class="topo"><div><h1>Produtos e estoque</h1><p>${comEst.length} produto(s) com estoque · ${qtd(tot.un)} unidades · ${brl(tot.v)} a custo médio</p></div>
     <div class="acoes"><button class="btn pri" id="bNovo">Novo produto</button></div></div>
-  <div class="painel"><div class="filtros"><input type="search" id="fBusca" placeholder="Buscar nome ou código"><select id="fFam"><option value="">Toda família</option>${[...new Set(ps.map(p => p.familia).filter(Boolean))].sort().map(f => `<option>${esc(f)}</option>`).join('')}</select><label class="chk"><input type="checkbox" id="fBaixo"> Só abaixo do mínimo</label><label class="chk"><input type="checkbox" id="fInat"> Mostrar inativos</label></div>
-  <div class="scroll"><table class="stack"><thead><tr><th>Código</th><th>Produto</th><th>Família</th><th class="n">Estoque</th><th class="n">Custo médio</th><th class="n">Último custo</th><th class="n">Preço venda</th><th class="n">Margem</th><th class="n">Valor estoque</th></tr></thead><tbody id="tb"></tbody></table></div></div>`;
+  <div class="est-cards">
+    <button class="kpi est-card on" data-tipo=""><span>Todo o estoque</span><b>${brl(tot.v)}</b><small>${qtd(tot.un)} un · ${comEst.length} produtos</small></button>
+    ${porTipo.map(t => `<button class="kpi est-card" data-tipo="${t.k}"><span>${t.n}</span><b>${brl(t.v)}</b><small>${qtd(t.un)} un · ${t.q} produtos · ${pct(t.v)}</small><i style="width:${tot.v ? (t.v / tot.v * 100).toFixed(1) : 0}%"></i></button>`).join('')}
+  </div>
+  ${semPreco || prejuizo ? `<div class="est-alertas">${semPreco ? `<button class="chip" id="aSemPreco">${semPreco} produto(s) com estoque sem preço de venda</button>` : ''}${prejuizo ? `<button class="chip ruim" id="aPrej">${prejuizo} produto(s) com preço abaixo do custo</button>` : ''}</div>` : ''}
+  <div class="painel">
+    <div class="filtros">
+      <input type="search" id="fBusca" placeholder="Buscar nome ou código">
+      <select id="fPlat"><option value="">Todas as plataformas</option>${PLATAFORMAS.filter(([k]) => ps.some(p => platDe(p) === k)).map(([k,n]) => `<option value="${k}">${n}</option>`).join('')}</select>
+      <select id="fOrd"><option value="grupo">Agrupar por plataforma e tipo</option><option value="nome">Ordem alfabética</option><option value="est">Maior estoque</option><option value="valor">Maior valor em estoque</option><option value="margem">Menor margem primeiro</option></select>
+      <label class="chk"><input type="checkbox" id="fZero"> Mostrar sem estoque</label>
+      <label class="chk"><input type="checkbox" id="fBaixo"> Só para repor</label>
+      <label class="chk"><input type="checkbox" id="fInat"> Inativos</label>
+    </div>
+    <div class="scroll"><table class="stack est-tab"><thead><tr><th>Produto</th><th class="n">Estoque</th><th class="n">Custo médio</th><th class="n">Preço venda</th><th class="n">Margem</th><th class="n">Valor em estoque</th></tr></thead><tbody id="tb"></tbody></table></div>
+    <div class="filtros" id="rod"></div>
+  </div>`;
+  let tipo = '', alerta = '';
+  const linha = p => { const mg = margemDe(p);
+    const mgTxt = mg == null ? '<span class="pill p-sem">sem preço</span>' : `<span class="pill ${mg < 0 ? 'p-ruim' : mg < 5 ? 'p-baixa' : 'p-boa'}">${mg.toFixed(1).replace('.', ',')}%</span>`;
+    return `<tr class="click${+p.estoque_atual <= 0 ? ' zerado' : ''}" data-id="${p.id}">
+      <td><b>${esc(p.nome)}</b>${p.ativo ? '' : ' <span class="tag t-cancelado">inativo</span>'}<div class="small mute">${esc(p.codigo || 'sem código')}</div></td>
+      <td class="n ${precisaRepor(p) ? 'baixo' : ''}"><b>${qtd(p.estoque_atual)}</b> <span class="small mute">${esc(p.unidade || 'UN').toLowerCase()}</span></td>
+      <td class="n">${brl(p.custo_medio)}</td><td class="n">${+p.preco_venda ? brl(p.preco_venda) : '<span class="mute">—</span>'}</td>
+      <td class="n">${mgTxt}</td><td class="n"><b>${brl(valorEst(p))}</b></td></tr>`; };
   const desenhar = () => {
-    const b = norm($('#fBusca').value), bx = $('#fBaixo').checked, ina = $('#fInat').checked, fa = $('#fFam').value;
-    const l = ps.filter(p => (ina || p.ativo) && (!fa || p.familia === fa) && (!b || norm(p.nome).includes(b) || norm(p.codigo).includes(b)) && (!bx || precisaRepor(p)));
-    $('#tb').innerHTML = l.length ? l.map(p => { const mg = +p.preco_venda ? (p.preco_venda - p.custo_medio) / p.preco_venda * 100 : null;
-      return `<tr class="click" data-id="${p.id}"><td class="mute">${esc(p.codigo || '')}</td><td><b>${esc(p.nome)}</b>${p.ativo ? '' : ' <span class="tag t-cancelado">inativo</span>'}</td><td class="mute small">${esc(p.familia || '')}</td><td class="n ${precisaRepor(p) ? 'baixo' : ''}">${qtd(p.estoque_atual)}</td><td class="n">${brl(p.custo_medio)}</td><td class="n mute">${brl(p.ultimo_custo)}</td><td class="n">${brl(p.preco_venda)}</td><td class="n">${mg == null ? '—' : mg.toFixed(1).replace('.', ',') + '%'}</td><td class="n">${brl(Math.max(0, p.estoque_atual) * p.custo_medio)}</td></tr>`; }).join('')
-      : `<tr><td colspan="9" class="vazio">${ps.length ? 'Nada com esse filtro.' : 'Nenhum produto. Cadastre aqui ou importe uma compra em PDF.'}</td></tr>`;
+    const b = norm($('#fBusca').value), pl = $('#fPlat').value, ord = $('#fOrd').value, zero = $('#fZero').checked || !!b, bx = $('#fBaixo').checked, ina = $('#fInat').checked;
+    let l = ps.filter(p => (ina || p.ativo) && (zero || +p.estoque_atual !== 0) && (!pl || platDe(p) === pl) && (!tipo || tipoDe(p) === tipo)
+      && (!b || norm(p.nome).includes(b) || norm(p.codigo).includes(b)) && (!bx || precisaRepor(p))
+      && (alerta !== 'semPreco' || (!+p.preco_venda && +p.estoque_atual > 0)) && (alerta !== 'prej' || (+p.preco_venda && +p.preco_venda < +p.custo_medio && +p.estoque_atual > 0)));
+    const porNome = (a, c) => a.nome.localeCompare(c.nome, 'pt-BR');
+    let html = '';
+    if(ord === 'grupo'){
+      const ordP = PLATAFORMAS.map(x => x[0]), ordT = TIPOS.map(x => x[0]);
+      const grupos = {};
+      l.forEach(p => { const k = platDe(p) + '|' + tipoDe(p); (grupos[k] = grupos[k] || []).push(p); });
+      Object.keys(grupos).sort((a, c) => { const [pa, ta] = a.split('|'), [pc, tc] = c.split('|'); return ordP.indexOf(pa) - ordP.indexOf(pc) || ordT.indexOf(ta) - ordT.indexOf(tc); })
+        .forEach(k => { const [pk, tk] = k.split('|'), g = grupos[k].sort((a, c) => valorEst(c) - valorEst(a) || porNome(a, c));
+          html += `<tr class="grupo"><td colspan="6"><b>${nomePlat(pk)}</b> · ${nomeTipo(tk)} <span class="mute small">· ${g.length} produto(s) · ${qtd(g.reduce((s,p) => s + Math.max(0, +p.estoque_atual), 0))} un · ${brl(g.reduce((s,p) => s + valorEst(p), 0))}</span></td></tr>` + g.map(linha).join(''); });
+    } else {
+      const f = {nome: porNome, est: (a, c) => c.estoque_atual - a.estoque_atual, valor: (a, c) => valorEst(c) - valorEst(a),
+        margem: (a, c) => (margemDe(a) ?? 1e9) - (margemDe(c) ?? 1e9)}[ord];
+      html = l.slice().sort(f).map(linha).join('');
+    }
+    $('#tb').innerHTML = html || `<tr><td colspan="6" class="vazio">${ps.length ? 'Nada com esses filtros.' : 'Nenhum produto. Cadastre aqui ou importe uma compra em PDF.'}</td></tr>`;
+    const un = l.reduce((s,p) => s + Math.max(0, +p.estoque_atual), 0), v = l.reduce((s,p) => s + valorEst(p), 0);
+    $('#rod').innerHTML = `<span class="small"><b>${l.length}</b> produto(s) na lista · <b>${qtd(un)}</b> unidades · <b>${brl(v)}</b> a custo médio${!$('#fZero').checked && !b ? ` · <span class="mute">${ps.filter(p => +p.estoque_atual === 0 && (ina || p.ativo)).length} sem estoque escondido(s)</span>` : ''}</span>`;
     $$('#tb tr[data-id]').forEach(r => r.onclick = () => verProduto(prodPorId(r.dataset.id)));
   };
-  ['fBusca','fFam','fBaixo','fInat'].forEach(id => $('#' + id).oninput = desenhar);
+  $$('.est-card', m).forEach(c => c.onclick = () => { tipo = c.dataset.tipo; alerta = ''; $$('.est-card', m).forEach(x => x.classList.toggle('on', x === c)); $$('.chip', m).forEach(x => x.classList.remove('on')); desenhar(); });
+  $('#aSemPreco') && ($('#aSemPreco').onclick = e => { alerta = alerta === 'semPreco' ? '' : 'semPreco'; $$('.chip', m).forEach(x => x.classList.toggle('on', x === e.currentTarget && !!alerta)); desenhar(); });
+  $('#aPrej') && ($('#aPrej').onclick = e => { alerta = alerta === 'prej' ? '' : 'prej'; $$('.chip', m).forEach(x => x.classList.toggle('on', x === e.currentTarget && !!alerta)); desenhar(); });
+  ['fBusca','fPlat','fOrd','fZero','fBaixo','fInat'].forEach(id => $('#' + id).oninput = desenhar);
   $('#bNovo').onclick = () => formProduto();
   desenhar();
 };
