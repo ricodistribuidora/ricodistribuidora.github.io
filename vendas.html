@@ -637,6 +637,7 @@ const mesAtual = () => hoje().slice(0,7);
 const pnum = v => { if(typeof v === 'number') return v; const s = String(v ?? '').trim(); if(!s) return 0; const n = LeitorPDF.num(s); return isNaN(n) ? (parseFloat(s.replace(',','.')) || 0) : n; };
 const norm = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
 const so = s => String(s ?? '').replace(/\D/g,'');
+const ehAjustePag = g => g.forma === 'Saldo anterior' || g.forma === 'Ajuste de saldo';
 const FORMAS = ['Pix','Dinheiro','Cartão de crédito','Cartão de débito','Boleto','Transferência','Outro'];
 const store = { get(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }, set(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }, del(k){ try{ localStorage.removeItem(k); }catch(e){} } };
 
@@ -980,7 +981,7 @@ Telas.painel = async m => {
   const pm = vendas.filter(p => String(p.data).startsWith(mes));
   const vendasMes = pm.reduce((s,p) => s + +p.valor_total, 0);
   const lucroMes = pm.reduce((s,p) => s + +p.lucro_bruto, 0);
-  const recebMes = pags.filter(p => String(p.data).startsWith(mes) && p.forma !== 'Saldo anterior').reduce((s,p) => s + +p.valor, 0);
+  const recebMes = pags.filter(p => String(p.data).startsWith(mes) && !ehAjustePag(p)).reduce((s,p) => s + +p.valor, 0);
   const aReceber = peds.reduce((s,p) => s + +p.saldo, 0);
   const abertos = peds.filter(p => +p.saldo > 0).sort((a,b) => (a.vencimento || a.data).localeCompare(b.vencimento || b.data));
   const estoqueValor = C.produtos.filter(p => +p.estoque_atual > 0).reduce((s,p) => s + p.estoque_atual * p.custo_medio, 0);
@@ -1394,7 +1395,7 @@ Telas.cliente = async (m, id) => {
   const itensAb = abertos.length ? await api.sel('pedido_itens', {in:{pedido_id: abertos.map(p => p.id)}, asc:true}) : [];
   const aEntregar = itensAb.reduce((s,i) => s + +i.quantidade, 0);
   const vendas = peds.filter(p => p.status !== 'cancelado' && p.tipo === 'venda');
-  const pagsReais = pags.filter(g => g.forma !== 'Saldo anterior');
+  const pagsReais = pags.filter(g => !ehAjustePag(g));
   const ticket = vendas.length ? vendas.reduce((s,p) => s + +p.valor_total, 0) / vendas.length : 0;
   const maior = vendas.reduce((mx,p) => Math.max(mx, +p.valor_total), 0);
   const ultPed = vendas.map(p => p.data).sort().pop();
@@ -1407,15 +1408,16 @@ Telas.cliente = async (m, id) => {
     .sort((a,b) => String(a.data).localeCompare(String(b.data)) || String(a.cr).localeCompare(String(b.cr)));
   let run = 0; ev.forEach(e => { run += e.valor; e.apos = run; });
   const lista = ev.slice().reverse();
-  const nomePed = p => p.tipo === 'saldo_inicial' ? 'Saldo anterior' : `Pedido ${p.numero_externo ? esc(String(p.numero_externo).replace(/^Omie\s*/i, '')) : '#' + p.id}`;
-  const tipoTag = e => e.k === 'p' ? (e.r.tipo === 'saldo_inicial' ? '<span class="tp tp-d">Saldo anterior</span>' : '<span class="tp tp-d">Pedido</span>')
-    : (e.r.forma === 'Saldo anterior' ? '<span class="tp tp-c">Crédito</span>' : '<span class="tp tp-c">Pagamento</span>');
+  const nomePed = p => p.tipo === 'saldo_inicial' ? (/^Ajuste/i.test(p.obs || '') ? 'Ajuste de saldo' : 'Saldo anterior') : `Pedido ${p.numero_externo ? esc(String(p.numero_externo).replace(/^Omie\s*/i, '')) : '#' + p.id}`;
+  const tipoTag = e => e.k === 'p' ? (e.r.tipo === 'saldo_inicial' ? `<span class="tp tp-d">${/^Ajuste/i.test(e.r.obs || '') ? 'Ajuste' : 'Saldo anterior'}</span>` : '<span class="tp tp-d">Pedido</span>')
+    : (e.r.forma === 'Saldo anterior' ? '<span class="tp tp-c">Crédito</span>' : e.r.forma === 'Ajuste de saldo' ? '<span class="tp tp-c">Ajuste</span>' : '<span class="tp tp-c">Pagamento</span>');
   const descr = e => {
     if(e.k === 'p'){ const p = e.r;
       const st = p.status === 'cancelado' ? ' <span class="tag t-cancelado">cancelado</span>' : p.tipo === 'venda' ? ` <span class="mute small">· ${p.status === 'aberto' ? 'a entregar' : 'entregue'}</span>` : '';
       return `<a href="#" data-ped="${p.id}">${nomePed(p)}</a> <span class="mute small">— ${p.tipo === 'venda' ? `${p.qtd_itens} item(ns) · ver / lançar produtos →` : 'importado'}</span>${st}`; }
     const g = e.r;
     if(g.forma === 'Saldo anterior') return `Crédito anterior <span class="mute small">${esc(g.obs || '')}</span>`;
+    if(g.forma === 'Ajuste de saldo') return `Ajuste de saldo${g.pedido_id ? ` <span class="mute small">· abate ${(() => { const p = peds.find(x => x.id === g.pedido_id); return p ? nomePed(p) : '#' + g.pedido_id; })()}</span>` : ''} <span class="mute small">${esc(g.obs || '')}</span>`;
     return `Pagamento ${esc(g.forma)}${g.pagador ? ` <span class="mute small">· pago por ${esc(g.pagador)}</span>` : ''}${g.pedido_id ? ` <span class="mute small">· ref. ${(() => { const p = peds.find(x => x.id === g.pedido_id); return p ? nomePed(p) : '#' + g.pedido_id; })()}</span>` : ''}${g.obs ? ` <span class="mute small">· ${esc(g.obs)}</span>` : ''}
       <button class="conc ${g.conciliado ? 'sim' : ''}" data-conc="${g.id}" title="Clique para alterar">${g.conciliado ? 'conciliado' : 'não conciliado'}</button>`;
   };
